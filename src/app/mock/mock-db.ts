@@ -232,9 +232,9 @@ const INGRESOS_TRIBUTARIOS_SEMILLA: Omit<IngresoTributarioRegistro, 'id'>[] = [
  * (node 2851:214434). `id` se completa en `crearDatosIniciales()`.
  */
 /**
- * Solicitudes ya aprobadas, para que la bandeja del Revisor / Evaluador (que solo recibe Aprobadas, Figma node
- * 2926:296857) no salga vacía. Elaboró y verificó Ana; aprobó Luis. El número se asigna al sembrarlas, después de las
- * que ya existan (ver `estimacionIngresos` en mock-backend.interceptor.ts).
+ * Solicitudes aprobadas de ejemplo (elaboró y verificó Ana; aprobó Luis). Ya no se siembran: la bandeja arranca con
+ * 0001–0005 y las aprobadas salen del flujo real. Se conservan para reparar las que un navegador todavía guarde de antes
+ * (ver `sembrarAprobadas` en mock-backend.interceptor.ts).
  */
 export const ESTIMACION_INGRESOS_APROBADAS_SEMILLA: Omit<EstimacionIngresosRegistro, 'numero'>[] = [1, 2, 3].map((n) => ({
   id: `esti-apr-${n}`,

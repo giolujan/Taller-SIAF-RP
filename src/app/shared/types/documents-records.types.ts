@@ -48,14 +48,21 @@ export type DocumentsRecordsColumn = {
   /**
    * `expediente-status`: «Expediente tags» del Figma (Creado, En trámite, Archivado) con `siaf-status-tag` soft.
    * `two-lines`: el valor y, debajo en gris, `row[key + 'Detalle']` (ej. usuario y su correo).
+   * `entity`: el nombre de la entidad con su ícono a la izquierda, `row[key + 'Icono']` (por defecto `domain`), y
+   * el texto en hasta dos líneas (Figma CEL-005 node 15068:70090, columna «Entidad/UE»).
    */
-  kind?: 'text' | 'document-link' | 'flow-status' | 'record-status' | 'expediente-status' | 'two-lines';
+  kind?: 'text' | 'document-link' | 'flow-status' | 'record-status' | 'expediente-status' | 'two-lines' | 'entity';
   /**
    * Agrupa columnas consecutivas bajo un título común en una segunda fila de cabecera (ej. «Info del documento»
    * sobre «Número» y «Nombre», en Registros de Ingresos tributarios SUNAT). No confundir con `group`
    * (visible/more): es el rótulo del grupo visual de columnas, no la agrupación del panel de columnas.
    */
   headerGroup?: string;
+  /** Queda fija a la derecha, junto a la columna de acción, al desplazar horizontalmente (solo la última columna). Con
+   *  sombra de scroll, como en Taller-libretas. */
+  fixed?: boolean;
+  /** Línea divisoria a la derecha de la cabecera de una columna suelta (las de un grupo ya la llevan al cerrar el grupo). */
+  borderRight?: boolean;
 };
 
 export type DocumentsRecordsFilterOption = {
@@ -108,6 +115,12 @@ export type DocumentsRecordsConfig = {
   /** Variante del panel "Historial del registro" de la pestaña Registros:
    *  'cuenta' (default, plan de cuentas) o 'asiento' (asiento de ajuste). */
   recordHistoryKind?: 'cuenta' | 'asiento' | 'documento';
+  /** Tab Registros con checkboxes por fila y «seleccionar todo» sobre la tabla (ej. Estimación de ingresos, Figma
+   *  CEL-005 node 15068:70010). Sin valor, Registros no tiene selección. */
+  recordSelection?: boolean;
+  /** Acción de la columna fija de Registros: el historial (por defecto) o «Ver documento», que abre la solicitud del
+   *  registro (`linkRoute`) con el ícono `description`. */
+  recordRowAction?: 'history' | 'document';
   // Filtros para tab Documentos
   statusFilterOptions: string[];
   actionTypeFilterOptions: string[];

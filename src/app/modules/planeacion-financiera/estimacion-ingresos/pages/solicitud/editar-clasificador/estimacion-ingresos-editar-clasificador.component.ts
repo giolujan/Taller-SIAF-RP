@@ -1,9 +1,10 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnInit, Output, computed, signal } from '@angular/core';
 
 import { FormTableSearchComponent } from '../../../../../../shared/components/form-table-search/form-table-search.component';
 import { TableControlsComponent } from '../../../../../../shared/components/table-controls/table-controls.component';
 import { TooltipDirective } from '../../../../../../shared/ui/tooltip/tooltip.directive';
+import { UploadedFileCardComponent } from '../../../../../../shared/ui/uploaded-file-card/uploaded-file-card.component';
 import { SolicitudeFormCardComponent } from '../../../../../../shared/components/solicitude-form-card/solicitude-form-card.component';
 import { ButtonComponent } from '../../../../../../shared/ui/button/button.component';
 import { ExpansionPanelComponent } from '../../../../../../shared/ui/expansion-panel/expansion-panel.component';
@@ -17,6 +18,7 @@ import { EstimacionIngresosAgregarGenericaComponent } from './agregar-generica/e
 import { EstimacionIngresosAgregarSecuenciaComponent } from './agregar-secuencia/estimacion-ingresos-agregar-secuencia.component';
 import { crearSnapshotFormulario, hayCambiosRespectoAlSnapshot } from '../../../../../../shared/utils/form-snapshot.util';
 import {
+  ArchivoSustentoEstimacion,
   ClasificadorEstimacionIngresos,
   MESES_ESTIMACION_INGRESOS,
   GenericaGastoSecuencia,
@@ -34,7 +36,51 @@ interface Formulario {
   asignacion: string[];
   /** Secuencias del documento del marco legal («Agregar secuencia»). */
   secuencias: SecuenciaBaseLegal[];
+  /** «¿Se requiere base legal de uso específico?» (Creación, Figma RESPALDO CEL-005 node 17002:164860). */
+  requiereBaseLegal: boolean;
+  /** Documento de sustento y descripción cualitativa: se editan en una Modificación (Figma Ajustes node 11925:135386). */
+  sustento: ArchivoSustentoEstimacion | null;
+  descripcion: string;
 }
+
+/**
+ * Prototipo: datos que carga el doble clic en «Año 2027 (b)» al editar un registro de una Modificación (Figma Ajustes
+ * node 11925:135386), por código de clasificador. `vigente2027` es el monto aprobado que se ajusta («Vte.»).
+ */
+const DEMO_MODIFICACION: Readonly<Record<string, {
+  vigente2027: number;
+  anios: [number, number, number];
+  meses: number[];
+  /** Notas «Vte. | Aj.» bajo algunos meses, tal como las trae el Figma (Ajustes node 11925:135497), por índice de mes. */
+  notasMeses: Readonly<Record<number, string>>;
+  sustento: ArchivoSustentoEstimacion;
+  descripcion: string;
+  /** «Base legal de uso específico» ya cargada al abrir el registro (Figma Ajustes node 8503:506601). */
+  baseLegal: { asignacion: [number, number, number]; secuencias: SecuenciaBaseLegal[] };
+}>> = {
+  '3.2.1.1': {
+    vigente2027: 10009,
+    anios: [11549, 10309, 10618],
+    meses: [911, 886, 894, 914, 954, 945, 921, 923, 952, 966, 1038, 1245],
+    notasMeses: { 10: 'Vte. 372 | Aj. +873', 11: 'Vte. 10,009 | Aj. +1,540' },
+    sustento: { name: 'DocSustento001.pdf', size: 500 * 1024 },
+    descripcion: 'Para 2027, el incremento de 15.5% en Tasas Registrales se sustenta en el crecimiento sostenido de la recaudación histórica y la mayor demanda proyectada de servicios registrales.',
+    baseLegal: {
+      asignacion: [66582, 66917, 67253],
+      secuencias: [
+        {
+          secuencia: 1,
+          montos: [66582, 66917, 67253],
+          tipoDocumento: '01 Resolución Directoral',
+          marcoLegal: '001-2025-TCF (TUPA)',
+          descripcion: 'ORIENTADO A MANTENER EL SERVICIO',
+          sePresupuesta: 'SI',
+          genericas: [{ codigo: '3', nombre: 'BIENES Y SERVICIOS', montos: [66582, 66917, 67253] }],
+        },
+      ],
+    },
+  },
+};
 
 /** Variación de un año contra otro: monto y porcentaje con signo, como las tarjetas del Figma. */
 interface Variacion {
@@ -77,11 +123,12 @@ const ANIOS_BASE_LEGAL = ['2027', '2028', '2029'] as const;
     TableControlsComponent,
     TextFieldComponent,
     TooltipDirective,
+    UploadedFileCardComponent,
   ],
   templateUrl: './estimacion-ingresos-editar-clasificador.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class EstimacionIngresosEditarClasificadorComponent {
+export class EstimacionIngresosEditarClasificadorComponent implements OnInit {
   @Input({ required: true }) set fila(valor: ClasificadorEstimacionIngresos) {
     this.original.set(valor);
     const f: Formulario = {
@@ -91,10 +138,71 @@ export class EstimacionIngresosEditarClasificadorComponent {
       meses: MESES_ESTIMACION_INGRESOS.map((_, i) => (valor.distribucionMensual?.[i] !== undefined ? String(valor.distribucionMensual[i]) : '')),
       asignacion: ANIOS_BASE_LEGAL.map((_, i) => (valor.montoAsignacionEspecifica?.[i] !== undefined ? String(valor.montoAsignacionEspecifica[i]) : '')),
       secuencias: valor.secuenciasBaseLegal ?? [],
+      sustento: valor.sustento ?? null,
+      descripcion: valor.descripcionCualitativa ?? '',
+      // Sigue a la columna «Base legal» de la tabla (SI/NO); sin ese dato, NO, salvo que el registro ya traiga datos de
+      // base legal propios.
+      requiereBaseLegal: valor.baseLegal === 'SI' || !!valor.secuenciasBaseLegal?.length || !!valor.montoAsignacionEspecifica?.some((m) => m),
     };
+    this.vigente2027.set(valor.anio2027);
     this.form.set(f);
     this.foto = crearSnapshotFormulario(f);
   }
+
+  /**
+   * Precargas de demo, con `fila` y `modificacion` ya recibidos:
+   * - Modificación: la base legal del registro llega cargada (Figma Ajustes node 8503:506601).
+   * - Creación: el registro con datos de demo (Tasas Registrales, Figma RESPALDO CEL-005 node 11097:140261) abre con sus
+   *   años, distribución mensual, sustento y descripción ya cargados, como cambios por aceptar: «Aceptar» los guarda en la
+   *   fila y «Grabar» en la solicitud, y así los muestra después el detalle del registro.
+   */
+  ngOnInit(): void {
+    const demo = DEMO_MODIFICACION[this.original()?.clasificador.split(' ')[0] ?? ''];
+    this.sustentoEditable.set(this.esModificacion || !!demo || !!this.original()?.sustento);
+    if (this.esModificacion) {
+      // Modificación: la base legal se precarga (aparece al responder SI) y, la primera vez que se edita el registro, los
+      // años y la distribución mensual llegan cargados; el documento de sustento y su descripción, vacíos.
+      this.precargarBaseLegal();
+      if (demo && !this.original()?.editadoEnModificacion) {
+        this.vigente2027.set(demo.vigente2027);
+        this.form.update((f) => ({
+          ...f,
+          anio2027: String(demo.anios[0]),
+          anio2028: String(demo.anios[1]),
+          anio2029: String(demo.anios[2]),
+          meses: demo.meses.map(String),
+          sustento: null,
+          descripcion: '',
+        }));
+      }
+      return;
+    }
+    if (demo && !this.original()?.sustento) {
+      this.form.update((f) => ({
+        ...f,
+        anio2027: String(demo.anios[0]),
+        anio2028: String(demo.anios[1]),
+        anio2029: String(demo.anios[2]),
+        meses: demo.meses.map(String),
+        sustento: demo.sustento,
+        descripcion: demo.descripcion.slice(0, 200),
+      }));
+    }
+  }
+
+  /** El documento de sustento y la descripción se editan en la Modificación y en los registros que ya traen (o precargan)
+   *  sustento; en el resto de la Creación siguen desactivados («No es necesario completar…»). */
+  readonly sustentoEditable = signal(false);
+
+  /** Registro de una Modificación (Figma Ajustes node 11925:135386): sustento y descripción editables (la descripción,
+   *  obligatoria) y, bajo «Año 2027 (b)», el monto vigente y el ajuste. */
+  @Input() set modificacion(valor: boolean) {
+    this.esModificacion = valor;
+  }
+  get modificacion(): boolean {
+    return this.esModificacion;
+  }
+  private esModificacion = false;
 
   @Output() canceled = new EventEmitter<void>();
   @Output() accepted = new EventEmitter<ClasificadorEstimacionIngresos>();
@@ -102,7 +210,11 @@ export class EstimacionIngresosEditarClasificadorComponent {
   readonly meses = MESES_ESTIMACION_INGRESOS;
   readonly aniosBaseLegal = ANIOS_BASE_LEGAL;
   readonly original = signal<ClasificadorEstimacionIngresos | null>(null);
-  readonly form = signal<Formulario>({ anio2027: '', anio2028: '', anio2029: '', meses: [], asignacion: [], secuencias: [] });
+  readonly form = signal<Formulario>({ anio2027: '', anio2028: '', anio2029: '', meses: [], asignacion: [], secuencias: [], sustento: null, descripcion: '', requiereBaseLegal: false });
+  /** Monto aprobado del 2027 que ajusta la Modificación («Vte.»). */
+  readonly vigente2027 = signal(0);
+  /** Ajuste del 2027 respecto del vigente («Aj.»), con signo. */
+  readonly ajuste2027 = computed(() => aNumero(this.form().anio2027) - this.vigente2027());
   readonly panelSecuenciaAbierto = signal(false);
   readonly baseLegalAbierta = signal(false);
   private foto: string | null = null;
@@ -160,7 +272,8 @@ export class EstimacionIngresosEditarClasificadorComponent {
       this.hayCambios() &&
       (!this.hayDistribucion() || this.saldoPorDistribuir() === 0) &&
       this.saldosBaseLegal().every((saldo) => saldo >= 0) &&
-      this.form().secuencias.every((s) => this.totalesGenericas(s).every((total, i) => total <= (s.montos[i] ?? 0))),
+      this.form().secuencias.every((s) => this.totalesGenericas(s).every((total, i) => total <= (s.montos[i] ?? 0))) &&
+      (!this.modificacion || this.form().descripcion.trim() !== ''),
   );
 
   private variacion(titulo: string, actual: number, anterior: number): Variacion {
@@ -193,12 +306,93 @@ export class EstimacionIngresosEditarClasificadorComponent {
    * misma regla de `actualizarAnio2027` (enero absorbe la diferencia).
    */
   aplicarAnio2027Propuesto(evento: MouseEvent): void {
+    if (this.modificacion && this.completarModificacionDemo()) return;
     const propuesto = this.original()?.anio2027Propuesto;
     const input = (evento.target as HTMLElement | null)?.closest('siaf-input')?.querySelector('input');
     if (propuesto === undefined || !input) return;
     input.value = String(propuesto);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.select();
+  }
+
+  /**
+   * Prototipo de la Modificación: doble clic en «Año 2027 (b)» carga todo el registro del Figma (RESPALDO CEL-005 node
+   * 11925:135418): años con su «Vte. | Aj.», documento de sustento y descripción, distribución mensual y sus notas
+   * «Vte. | Aj.» de noviembre y diciembre. Solo si el clasificador tiene datos de demo. Devuelve si cargó algo.
+   */
+  private completarModificacionDemo(): boolean {
+    const demo = DEMO_MODIFICACION[this.original()?.clasificador.split(' ')[0] ?? ''];
+    if (!demo) return false;
+    this.vigente2027.set(demo.vigente2027);
+    this.form.update((f) => ({
+      ...f,
+      anio2027: String(demo.anios[0]),
+      anio2028: String(demo.anios[1]),
+      anio2029: String(demo.anios[2]),
+      meses: demo.meses.map(String),
+      sustento: demo.sustento,
+      descripcion: demo.descripcion.slice(0, 200),
+    }));
+    this.notasMeses.set(demo.notasMeses);
+    return true;
+  }
+
+  /** Notas «Vte. | Aj.» bajo los meses, que aparecen al cargar la distribución con doble clic en «Enero». */
+  readonly notasMeses = signal<Readonly<Record<number, string>>>({});
+
+  /**
+   * Prototipo de la Modificación: doble clic en «Enero» de la distribución mensual carga los doce meses del Figma
+   * (Ajustes node 11925:135497) y sus notas «Vte. | Aj.». Solo en el primer mes y si el clasificador tiene datos de demo.
+   */
+  completarMesesDemo(indice: number): void {
+    if (!this.modificacion || indice !== 0) return;
+    const demo = DEMO_MODIFICACION[this.original()?.clasificador.split(' ')[0] ?? ''];
+    if (!demo) return;
+    this.form.update((f) => ({ ...f, meses: demo.meses.map(String) }));
+    this.notasMeses.set(demo.notasMeses);
+  }
+
+  /**
+   * Modificación: la «Base legal de uso específico» del registro llega ya cargada (Figma Ajustes node 8503:506601) si
+   * el registro no trae una propia: monto con asignación específica y sus secuencias, con la primera desplegada. Es dato
+   * existente, no un cambio: también entra en la foto, así no habilita «Aceptar» por sí sola.
+   */
+  private precargarBaseLegal(): void {
+    const demo = DEMO_MODIFICACION[this.original()?.clasificador.split(' ')[0] ?? '']?.baseLegal;
+    const f = this.form();
+    if (!this.esModificacion || !demo || f.secuencias.length || f.asignacion.some((m) => m.trim() !== '')) return;
+    const precargado: Formulario = {
+      ...f,
+      asignacion: demo.asignacion.map(String),
+      secuencias: demo.secuencias.map((sec) => ({ ...sec, montos: [...sec.montos], genericas: sec.genericas?.map((g) => ({ ...g, montos: [...g.montos] })) })),
+    };
+    this.form.set(precargado);
+    this.foto = crearSnapshotFormulario(precargado);
+    this.secuenciasExpandidas.set(new Set([demo.secuencias[0].secuencia]));
+  }
+
+  /** La base legal cuenta solo con SI en «¿Se requiere base legal de uso específico?» (Creación y Modificación). */
+  private usaBaseLegal(): boolean {
+    return this.form().requiereBaseLegal;
+  }
+
+  readonly opcionesBaseLegal = ['SI', 'NO'] as const;
+  readonly requiereBaseLegal = computed(() => this.form().requiereBaseLegal);
+
+  /** SI/NO de la base legal. Con NO no se graba lo cargado en el documento del marco legal ni en las secuencias. */
+  elegirRequiereBaseLegal(requiere: boolean): void {
+    this.actualizar('requiereBaseLegal', requiere);
+  }
+
+  /** Documento de sustento de la Modificación: el botón de subir y «Reemplazar» abren el selector de archivos. */
+  elegirSustento(input: HTMLInputElement): void {
+    input.value = '';
+    input.click();
+  }
+
+  onSustentoElegido(evento: Event): void {
+    const archivo = (evento.target as HTMLInputElement).files?.[0];
+    if (archivo) this.actualizar('sustento', { name: archivo.name, size: archivo.size });
   }
 
   /**
@@ -373,9 +567,13 @@ export class EstimacionIngresosEditarClasificadorComponent {
       anio2027,
       anio2028: aNumero(f.anio2028),
       anio2029: aNumero(f.anio2029),
-      montoAsignacionEspecifica: this.hayAsignacion() ? f.asignacion.map(aNumero) : undefined,
-      secuenciasBaseLegal: f.secuencias.length ? f.secuencias : undefined,
+      montoAsignacionEspecifica: this.usaBaseLegal() && this.hayAsignacion() ? f.asignacion.map(aNumero) : undefined,
+      secuenciasBaseLegal: this.usaBaseLegal() && f.secuencias.length ? f.secuencias : undefined,
+      // La columna «¿Base legal de uso específico?» de la tabla sigue a la respuesta del acordeón.
+      baseLegal: f.requiereBaseLegal ? ('SI' as const) : ('NO' as const),
       distribucionMensual: this.hayDistribucion() ? f.meses.map(aNumero) : undefined,
+      ...(this.sustentoEditable() ? { sustento: f.sustento, descripcionCualitativa: f.descripcion } : {}),
+      ...(this.modificacion ? { editadoEnModificacion: true } : {}),
       ...calcularVariacionEstimacion(original.promedioAnual, anio2027),
     });
   }

@@ -6,6 +6,11 @@
 @import "./styles/tokens/generated/tailwind.tokens.css";
 @import "./styles/tokens/themes/index.css";
 
+/* El rebote elástico del scroll (macOS, tabletas) movía el navbar y la cabecera fijos de la página: sin rebote al llegar al borde. */
+html {
+  overscroll-behavior-y: none;
+}
+
 @theme {
   --font-sans: var(--sys-typography-font-family-base);
 
@@ -293,6 +298,48 @@ input[type="checkbox"]:disabled:checked {
   .siaf-table-cell-fill-high {
     background-color: var(--sys-color-bg-surfaces-surface);
     background-image: linear-gradient(90deg, var(--sys-color-bg-surfaces-surface-high) 0%, var(--sys-color-bg-surfaces-surface-high) 100%);
+  }
+
+  /* Fila completa (corrección general de todas las grillas): el estado de la fila pinta todas sus celdas.
+     - Hover: el gris va en el `<tr>` (translúcido); las celdas fijas (`sticky`, fondo blanco opaco para tapar lo que
+       pasa por debajo al desplazar) lo tapaban. Se les suma el mismo gris encima del blanco.
+     - Seleccionada (su checkbox marcado): el azul «light selected» del Figma en todas las celdas, fijas incluidas. */
+  tbody > tr:not(.siaf-table-cell-fill-high):hover > td.sticky {
+    background-image: linear-gradient(var(--sys-color-bg-states-light-hover), var(--sys-color-bg-states-light-hover));
+  }
+
+  /* Sombra de las columnas fijas (estilo de Taller-libretas) en las tablas hechas a mano (`.siaf-table-shell`): un degradado
+     continuo de 12 px junto a la última celda fija de la izquierda y la primera de la derecha, que marca
+     `TablaSombrasGlobalService`. Solo se ve hacia el lado en que todavía queda contenido por desplazar. */
+  .siaf-sombra-izq::after,
+  .siaf-sombra-der::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: -1px;
+    width: 0.75rem;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+
+  .siaf-sombra-izq::after {
+    left: 100%;
+    background-image: linear-gradient(to right, color-mix(in srgb, var(--sys-color-text-neutral-high) 14%, transparent), transparent);
+  }
+
+  .siaf-sombra-der::after {
+    right: 100%;
+    background-image: linear-gradient(to left, color-mix(in srgb, var(--sys-color-text-neutral-high) 14%, transparent), transparent);
+  }
+
+  [data-sombra-izq="true"] .siaf-sombra-izq::after,
+  [data-sombra-der="true"] .siaf-sombra-der::after {
+    opacity: 1;
+  }
+
+  tbody > tr:has(> td input[type="checkbox"]:checked) > td {
+    background-image: linear-gradient(var(--sys-color-bg-states-light-selected), var(--sys-color-bg-states-light-selected));
   }
 }
 

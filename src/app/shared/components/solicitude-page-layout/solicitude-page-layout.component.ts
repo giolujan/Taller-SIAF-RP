@@ -53,7 +53,7 @@ import { SolicitudeHeaderComponent, SolicitudeHeaderRole, SolicitudeHeaderState 
         debajo del navbar (z-30) y de los overlays de procesos/bandeja (z-20).
         En móvil no se fija: la cabecera se apila y se comería el viewport.
       -->
-      <section class="border-b border-[var(--sys-color-divider-default)] bg-surface lg:sticky lg:top-14 lg:z-10">
+      <section class="border-b border-[var(--sys-color-divider-default)] bg-surface md:sticky md:top-14 md:z-10">
         <siaf-breadcrumb class="block" [items]="breadcrumbs" />
         <siaf-solicitude-header
           [role]="role"

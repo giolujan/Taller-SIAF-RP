@@ -52,6 +52,8 @@ describe('EstimacionIngresosEditarClasificadorComponent', () => {
     const fixture = TestBed.createComponent(EstimacionIngresosEditarClasificadorComponent);
     fixture.componentRef.setInput('fila', FILA);
     fixture.componentInstance.baseLegalAbierta.set(true);
+    // En la Creación, el documento del marco legal aparece al responder SI (Figma RESPALDO CEL-005 node 17002:165719).
+    fixture.componentInstance.elegirRequiereBaseLegal(true);
     fixture.detectChanges();
 
     const grupo = (fixture.nativeElement as HTMLElement).querySelector('[data-asignacion-especifica]')!;
@@ -62,6 +64,27 @@ describe('EstimacionIngresosEditarClasificadorComponent', () => {
     expect(c.form().asignacion).toEqual(['65500', '66917', '67253']);
     expect(c.saldosBaseLegal()).toEqual([65500, 66917, 67253]);
     expect(c.puedeAceptar()).toBeTrue();
+  });
+
+  it('base legal: NO por defecto solo muestra la pregunta; con SI aparece el marco legal y Aceptar la deja en la fila', () => {
+    const fixture = TestBed.createComponent(EstimacionIngresosEditarClasificadorComponent);
+    fixture.componentRef.setInput('fila', { ...FILA, baseLegal: 'NO' });
+    fixture.componentInstance.baseLegalAbierta.set(true);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const c = fixture.componentInstance;
+
+    expect(c.requiereBaseLegal()).toBeFalse();
+    expect(el.querySelector('[data-asignacion-especifica]')).toBeNull();
+
+    c.elegirRequiereBaseLegal(true);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-asignacion-especifica]')).not.toBeNull();
+
+    let aceptada: { baseLegal: string } | undefined;
+    c.accepted.subscribe((fila) => (aceptada = fila));
+    c.aceptar();
+    expect(aceptada?.baseLegal).toBe('SI');
   });
 
   it('una secuencia agregada descuenta sus montos del saldo de cada año y se puede quitar', () => {

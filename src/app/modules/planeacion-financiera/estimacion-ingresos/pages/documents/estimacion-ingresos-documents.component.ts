@@ -19,6 +19,16 @@ function aFechaPe(iso: string): string {
   return `${dd}/${mm}/${fecha.getFullYear()}`;
 }
 
+/** «009 Ministerio de Economía y Finanzas» → «Ministerio de Economía y Finanzas»: el Figma de Registros no muestra el código. */
+function sinCodigo(entidad: string): string {
+  return entidad.replace(/^\d+\s+/, '');
+}
+
+/** Ícono de «Entidad/UE» (Figma node 15068:70090): `account_balance` para el ministerio (pliego), `domain` para una UE. */
+function iconoEntidad(entidad: string): string {
+  return /ministerio/i.test(entidad) ? 'account_balance' : 'domain';
+}
+
 /** ISO → `dd/mm/aaaa` y `hh:mm:ss`, para una fila del historial del documento. */
 function aFechaYHora(iso: string): { fecha: string; hora: string } {
   const d = new Date(iso);
@@ -42,7 +52,7 @@ function historialDe(d: EstimacionIngresosRegistro): DocumentHistoryRow[] {
 
 /**
  * «Documentos de estimación de Ingresos», calcada del Figma CEL-005.01.01.01.01 (node 2448:146364). La tab Registros
- * todavía no está implementada.
+ * (node 15068:70010) lista un registro «Activo» por cada solicitud aprobada.
  *
  * - Creador: bandeja de consulta (`modoConsulta`) con «Crear documento» y todos los estados.
  * - Aprobador: modo aprobador de `siaf-documents-records-page`: sin «Crear documento», solo Verificado, Aprobado,
@@ -83,7 +93,33 @@ export class EstimacionIngresosDocumentsComponent implements OnInit {
       system: d.sistema,
       date: aFechaPe(d.fecha),
       entity: d.entidad,
-    }));
+    }))
+      // Del número más reciente al más antiguo: el documento recién creado queda arriba (antes se agregaba al final, debajo
+      // de 0001, y en bandejas largas pasaba a otra página). Una modificación («0008-0001») va sobre su documento base.
+      .sort((a, b) => String(b['number']).localeCompare(String(a['number'])));
+
+    // Tab Registros (Figma node 15068:70010): aprobar la solicitud crea su registro, «Activo». La fecha de registro es
+    // la de aprobación y el historial es el de la solicitud que lo creó (`recordHistoryKind: 'documento'`).
+    const recordRows: DocumentsRecordsRow[] = this.documentos()
+      .filter((d) => d.estado === 'Aprobado')
+      .map((d) => ({
+        id: d.id,
+        documentId: d.id,
+        linkRoute: solicitudRoute(d.id),
+        document: d.documento,
+        entity: sinCodigo(d.entidad),
+        entityIcono: iconoEntidad(d.entidad),
+        date: aFechaPe(d.fechaAprobado ?? d.fecha),
+        status: 'Activo',
+        number: d.numero,
+        description: d.documento,
+        actionType: d.tipoAccion,
+      }))
+      .sort((a, b) => String(b.number).localeCompare(String(a.number)));
+    const registros = {
+      recordRows,
+      recordFilter2Options: [...new Set(recordRows.map((r) => String(r['number'])))],
+    };
 
     const buildDocumentHistory = (row: DocumentsRecordsRow) => {
       const documento = this.documentos().find((d) => d.id === row['documentId']);
@@ -98,8 +134,8 @@ export class EstimacionIngresosDocumentsComponent implements OnInit {
       return { ...bandejaRevisor(ESTIMACION_INGRESOS_DOCUMENTS_CONFIG, documentRows, documentoDe), buildDocumentHistory };
     }
     if (this.permissions.currentRole() === 'approver') {
-      return { ...ESTIMACION_INGRESOS_DOCUMENTS_CONFIG, documentRows, buildDocumentHistory, modoConsulta: false, accionPrincipalDeshabilitada: true };
+      return { ...ESTIMACION_INGRESOS_DOCUMENTS_CONFIG, documentRows, ...registros, buildDocumentHistory, modoConsulta: false, accionPrincipalDeshabilitada: true };
     }
-    return { ...ESTIMACION_INGRESOS_DOCUMENTS_CONFIG, documentRows, buildDocumentHistory };
+    return { ...ESTIMACION_INGRESOS_DOCUMENTS_CONFIG, documentRows, ...registros, buildDocumentHistory };
   });
 }

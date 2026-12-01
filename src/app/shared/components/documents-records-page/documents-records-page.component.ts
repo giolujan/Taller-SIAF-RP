@@ -28,6 +28,7 @@ import { SnackbarComponent } from '../../ui/snackbar/snackbar.component';
 import { TableSkeletonComponent } from '../../ui/table-skeleton/table-skeleton.component';
 import { ESTADO } from '../../../core/models/documento.model';
 import { FocoDirective } from '../../ui/foco/foco.directive';
+import { siguienteCorrelativo } from '../../utils/correlativo.util';
 
 type AppliedCustomFilter = {
   id: string;
@@ -179,7 +180,7 @@ type DocumentsRecordsRoleMode = 'creator' | 'approver' | 'readOnly';
             navbar sticky y z-10 para quedar bajo navbar (z-30) y overlays
             (z-20). La barra de la grilla scrollea normal, a propósito.
           -->
-          <section class="bg-surface lg:sticky lg:top-14 lg:z-10">
+          <section class="bg-surface md:sticky md:top-14 md:z-10">
             <siaf-breadcrumb class="block" [items]="effectiveConfig.breadcrumbs" />
 
             <header class="flex min-h-[72px] flex-col gap-siaf-sm px-siaf-md pb-siaf-xs pt-siaf-sm md:flex-row md:items-start md:justify-between">
@@ -333,7 +334,15 @@ type DocumentsRecordsRoleMode = 'creator' | 'approver' | 'readOnly';
                   (next)="onNextPage()"
                 />
               } @else {
-                <siaf-table-controls [showSelection]="false"
+                <siaf-table-controls
+                  selectAllLabel="Seleccionar registros"
+                  [showSelection]="!!effectiveConfig.recordSelection"
+                  [showPagination]="!effectiveConfig.recordSelection"
+                  [hideTopPaginationOnMobile]="true"
+                  [checked]="allVisibleRecordsSelected"
+                  [indeterminate]="someVisibleRecordsSelected"
+                  [disabled]="paginatedRows.length === 0"
+                  (selectionChange)="toggleVisibleRecords($event)"
                   [page]="page"
                   [pageSize]="rowsPerPage"
                   [totalItems]="totalItemsPaginador"
@@ -358,6 +367,8 @@ type DocumentsRecordsRoleMode = 'creator' | 'approver' | 'readOnly';
                   [recordTrackKey]="effectiveConfig.recordTrackKey"
                   [documentRoute]="documentRoute"
                   [selectionDisabled]="selectionDisabled"
+                  [selectable]="activeTab === 'documents' || !!effectiveConfig.recordSelection"
+                  [rowAction]="activeTab === 'records' ? (effectiveConfig.recordRowAction ?? 'history') : 'history'"
                   (selectionChanged)="toggleRowSelection($event)"
                   (historyOpened)="openHistory($event)"
                 />
@@ -745,9 +756,12 @@ export class DocumentsRecordsPageComponent implements OnChanges {
     return campos;
   }
 
-  /** Siguiente correlativo de la bandeja (para el campo «Número» de «Crear documento»), sin distinguir tipo de acción. */
+  /**
+   * Siguiente correlativo de la bandeja (campo «Número» de «Crear documento»): el mayor número simple más 1. Las
+   * modificaciones («0008-0001») no cuentan, y borrar documentos no deja huecos ni repite números.
+   */
   get nextDocumentNumber(): string {
-    return String(this.documentRows.length + 1).padStart(4, '0');
+    return siguienteCorrelativo(this.documentRows.map((r) => String(r['number'] ?? '')));
   }
 
   get createDocumentActionTypeOptions(): string[] {
@@ -846,6 +860,19 @@ export class DocumentsRecordsPageComponent implements OnChanges {
     }
 
     change.row.selected = change.selected;
+  }
+
+  /** «Seleccionar registros» de la tab Registros (`recordSelection`): marca o desmarca las filas de la página. */
+  get allVisibleRecordsSelected(): boolean {
+    return this.paginatedRows.length > 0 && this.paginatedRows.every((row) => row.selected);
+  }
+
+  get someVisibleRecordsSelected(): boolean {
+    return this.paginatedRows.some((row) => row.selected) && !this.allVisibleRecordsSelected;
+  }
+
+  toggleVisibleRecords(selected: boolean): void {
+    this.paginatedRows.forEach((row) => (row.selected = selected));
   }
 
   toggleVisibleElaboradoDocuments(selected: boolean): void {

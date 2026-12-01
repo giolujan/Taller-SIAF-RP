@@ -59,9 +59,9 @@ describe('DocumentsRecordsTableComponent — tooltip de textos truncados', () =>
   });
 
   it('muestra el contenido completo de una celda de texto truncada', () => {
-    // La tabla usa table-layout automático: la celda solo se trunca si algo
-    // le pone tope de ancho (como el max-w del enlace de documento).
-    const celda: HTMLElement = fixture.nativeElement.querySelector('tbody span.truncate');
+    // La celda muestra hasta 3 líneas y recién ahí se recorta (line-clamp, como en Taller-libretas): el texto largo de la
+    // columna estrecha pasa de 3.
+    const celda: HTMLElement = fixture.nativeElement.querySelector('tbody span.line-clamp-3');
     (celda.closest('td') as HTMLElement).style.maxWidth = '80px';
 
     celda.dispatchEvent(new MouseEvent('mouseenter'));

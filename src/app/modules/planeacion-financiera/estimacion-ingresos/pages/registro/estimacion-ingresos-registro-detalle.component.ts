@@ -78,6 +78,8 @@ export class EstimacionIngresosRegistroDetalleComponent implements OnInit {
   readonly cargando = signal(true);
   readonly fila = signal<ClasificadorEstimacionIngresos | null>(null);
   readonly baseLegalAbierta = signal(true);
+  /** Respuestas de «¿Se requiere base legal de uso específico?» (solo lectura, sale de la columna «Base legal»). */
+  readonly opcionesBaseLegal = ['SI', 'NO'] as const;
   private solicitudId = '';
   private codigo = '';
 

@@ -7,6 +7,12 @@ import { map, switchMap } from 'rxjs/operators';
 import { PermissionService } from '../../../../../core/auth/permission.service';
 import { TextFieldOption } from '../../../../../shared/ui/text-field/text-field.component';
 import { BreadcrumbItem } from '../../../../../shared/components/breadcrumb/breadcrumb.component';
+import {
+  CONFIG_VARIACIONES_POR_DEFECTO,
+  ConfigVariaciones,
+  EstimacionIngresosVariacionesPanelComponent,
+  OPCIONES_COMPARACION,
+} from './detalles/estimacion-ingresos-variaciones-panel.component';
 import { FormTableSearchComponent } from '../../../../../shared/components/form-table-search/form-table-search.component';
 import { RequestApprovalModalsComponent } from '../../../../../shared/components/request-approval-modals/request-approval-modals.component';
 import { SolicitudeHeaderRole, SolicitudeHeaderState } from '../../../../../shared/components/solicitude-header/solicitude-header.component';
@@ -21,6 +27,7 @@ import { RecordStatusTagComponent } from '../../../../../shared/ui/record-status
 import { DocumentSummaryCardComponent } from '../../../../../shared/ui/document-summary-card/document-summary-card.component';
 import { ButtonGroupItem, ButtonsGroupComponent } from '../../../../../shared/ui/buttons-group/buttons-group.component';
 import { IconComponent } from '../../../../../shared/ui/icon/icon.component';
+import { TooltipDirective } from '../../../../../shared/ui/tooltip/tooltip.directive';
 import { IconDropdownMenuComponent, IconDropdownMenuItem } from '../../../../../shared/ui/icon-dropdown-menu/icon-dropdown-menu.component';
 import { TabItem, TabsComponent } from '../../../../../shared/ui/tabs/tabs.component';
 import { ReadonlyFieldComponent } from '../../../../../shared/ui/readonly-field/readonly-field.component';
@@ -106,7 +113,9 @@ function aFechaHoraPe(iso: string): string {
     EstimacionIngresosDetalleRecaudacionComponent,
     EstimacionIngresosEditarClasificadorComponent,
     FormTableSearchComponent,
+    EstimacionIngresosVariacionesPanelComponent,
     IconComponent,
+    TooltipDirective,
     AlertComponent,
     RecordStatusTagComponent,
     DetailHistoryTabsComponent,
@@ -152,8 +161,15 @@ export class EstimacionIngresosSolicitudComponent implements OnInit {
    * selección (48, al editar), FF (70), el clasificador (268) y el estado del Revisor (150); a la derecha ⋮ (56, en
    * lectura), (%) (100) y Monto (115). Lo del medio se desplaza en horizontal.
    */
+  /** Modificación grabada (Figma Ajustes node 4021:103234): ícono «Sin editar» / «Editado» por registro y su estado de
+   *  evaluación, que viene de la estimación aprobada sobre la que se modifica. */
+  readonly esModificacion = computed(() => this.tipoAccion() === 'Modificación');
+  readonly mostrarIconoEdicion = computed(() => this.esModificacion() && !this.editable() && !this.esEvaluador());
+  /** Columna «Estado» de cada registro: la ve el Revisor / Evaluador y, en una Modificación, el creador y el aprobador. */
+  readonly mostrarEstadoRegistro = computed(() => this.esEvaluador() || (this.esModificacion() && !this.editable()));
+
   readonly fijas = computed(() => {
-    const ff = this.editable() ? 48 : 0;
+    const ff = this.editable() || this.mostrarIconoEdicion() ? 48 : 0;
     const clasificador = ff + 70;
     const porcentaje = this.editable() ? 0 : 56;
     return { ff, clasificador, estado: clasificador + 268, porcentaje, monto: porcentaje + 100 };
@@ -186,6 +202,35 @@ export class EstimacionIngresosSolicitudComponent implements OnInit {
   readonly formTipoModificacion = signal('');
   readonly formClasificadores = signal<ClasificadorEstimacionIngresos[]>([]);
   readonly busquedaClasificadores = signal('');
+
+  // ── Panel «Variaciones» (Figma node 7756:517048): comparación de la columna «Variación» y resaltado del umbral ──
+  readonly panelVariacionesAbierto = signal(false);
+  readonly configVariaciones = signal<ConfigVariaciones>(CONFIG_VARIACIONES_POR_DEFECTO);
+  /** Llamadas de la cabecera «Variación (b) vs (a)» según la comparación elegida. */
+  readonly etiquetaComparacion = computed(() => {
+    const o = OPCIONES_COMPARACION.find((x) => x.value === this.configVariaciones().comparacion) ?? OPCIONES_COMPARACION[0];
+    return `${o.llamadaObjetivo} vs ${o.llamadaBase}`;
+  });
+
+  /** Base y objetivo de la comparación vigente: (b) vs (a), (c) vs (b) o (d) vs (c). */
+  private basesComparacion(f: Pick<ClasificadorEstimacionIngresos, 'promedioAnual' | 'anio2027' | 'anio2028' | 'anio2029'>): [number, number] {
+    switch (this.configVariaciones().comparacion) {
+      case 'c-b': return [f.anio2027, f.anio2028];
+      case 'd-c': return [f.anio2028, f.anio2029];
+      default: return [f.promedioAnual, f.anio2027];
+    }
+  }
+
+  /** Variación (e) y (f) de una fila con la comparación vigente. */
+  variacionDe(f: ClasificadorEstimacionIngresos): Pick<ClasificadorEstimacionIngresos, 'variacionMonto' | 'variacionPorcentaje'> {
+    if (this.configVariaciones().comparacion === 'b-a') return { variacionMonto: f.variacionMonto, variacionPorcentaje: f.variacionPorcentaje };
+    return calcularVariacionEstimacion(...this.basesComparacion(f));
+  }
+
+  /** Ícono de tendencia: solo con «Resaltar variaciones» y fuera del umbral (±). */
+  fueraDelUmbral(porcentaje: number): boolean {
+    return this.configVariaciones().resaltar && Math.abs(porcentaje) > this.umbralVariacion;
+  }
   readonly seleccionados = signal<Set<number>>(new Set());
   /** Índice en `formClasificadores` de la fila abierta en «Editar estimación de ingresos» (Figma node 4145:309441). */
   readonly filaEnEdicion = signal<number | null>(null);
@@ -270,6 +315,12 @@ export class EstimacionIngresosSolicitudComponent implements OnInit {
       }),
     ).subscribe({
       next: ({ detalle, precarga }) => {
+        if (precarga && this.route.snapshot.queryParamMap.get('actionType') === 'modificacion') {
+          // «Crear documento» con Modificación (Figma Ajustes node 4021:103234): la modificación se crea al instante en
+          // «Elaborado» sobre la última estimación aprobada y se abre ya grabada (Eliminar / Editar / Verificar).
+          this.crearModificacion();
+          return;
+        }
         if (precarga) {
           this.tipoAccion.set(this.route.snapshot.queryParamMap.get('actionType') === 'modificacion' ? 'Modificación' : 'Creación');
           this.formTipoModificacion.set(this.tipoAccion() === 'Modificación' ? TIPOS_MODIFICACION_ESTIMACION_INGRESOS[0] : '');
@@ -460,6 +511,14 @@ export class EstimacionIngresosSolicitudComponent implements OnInit {
     });
   }
 
+  /** Modificación: el servidor la arma con los registros de la última estimación aprobada (tipo «Montos»). */
+  private crearModificacion(): void {
+    this.estimacionApi.crear({ tipoAccion: 'Modificación', tipoModificacionTexto: TIPOS_MODIFICACION_ESTIMACION_INGRESOS[0] }).subscribe({
+      next: (creada) => void this.router.navigate([solicitudRoute(creada.id)], { replaceUrl: true }),
+      error: () => this.cargando.set(false),
+    });
+  }
+
   /** Grabar de «Nuevo»: crea el documento en «Elaborado» y abre `solicitud/:id` con el aviso de grabado. */
   private grabarNuevo(): void {
     this.modalGrabar.set(false);
@@ -550,9 +609,15 @@ export class EstimacionIngresosSolicitudComponent implements OnInit {
     return id ? registroRoute(id, fila.clasificador.split(' ')[0]) : null;
   }
 
-  /** Clic en una fila en solo lectura: abre su detalle. En «Nuevo» y en edición, la fila no navega. */
+  /** Clic en una fila en solo lectura: abre su detalle. En la edición de una Modificación abre «Editar estimación de
+   *  ingresos» de esa fila (Figma Ajustes node 11925:135386); en «Nuevo» y en la edición de una Creación no navega. */
   abrirDetalleRegistro(fila: ClasificadorEstimacionIngresos): void {
-    if (this.editable()) return;
+    if (this.editable()) {
+      if (!this.esModificacion()) return;
+      const indice = this.formClasificadores().findIndex((c) => c.clasificador === fila.clasificador);
+      if (indice !== -1) this.filaEnEdicion.set(indice);
+      return;
+    }
     const ruta = this.rutaDetalleRegistro(fila);
     if (ruta) void this.router.navigateByUrl(ruta);
   }
@@ -639,9 +704,20 @@ export class EstimacionIngresosSolicitudComponent implements OnInit {
     };
   });
 
+  /** (e) del TOTAL con la comparación vigente. */
+  totalVariacionMonto(): number {
+    return this.clasificadoresVisibles().reduce((suma, fila) => suma + this.variacionDe(fila).variacionMonto, 0);
+  }
+
+  /** (f) del TOTAL: (e / base) x 100, con la base de la comparación vigente. */
   totalPorcentaje(): string {
-    const a = this.totalColumna('promedioAnual');
-    const e = this.totalColumna('variacionMonto');
-    return a ? ((e / a) * 100).toFixed(1) : '0.0';
+    const base = this.basesComparacion({
+      promedioAnual: this.totalColumna('promedioAnual'),
+      anio2027: this.totalColumna('anio2027'),
+      anio2028: this.totalColumna('anio2028'),
+      anio2029: this.totalColumna('anio2029'),
+    })[0];
+    const e = this.totalVariacionMonto();
+    return base ? ((e / base) * 100).toFixed(1) : '0.0';
   }
 }

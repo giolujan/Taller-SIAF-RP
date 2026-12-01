@@ -70,12 +70,7 @@
         <siaf-solicitude-info-card [fields]="campos()" />
       }
 
-      <!-- Lápiz con una fila elegida: «Editar estimación de ingresos» (Figma node 4145:309441) ocupa el lugar de la
-           tabla hasta Aceptar o Cancelar. -->
-      @if (filaEditada(); as fila) {
-        <siaf-estimacion-ingresos-editar-clasificador [fila]="fila" (canceled)="cerrarEdicionFila()" (accepted)="onFilaAceptada($event)" />
-      } @else {
-
+      <!-- Modificación: el tipo queda a la vista también al editar un registro (Figma Ajustes node 11925:135386). -->
       @if (tipoAccion() === 'Modificación') {
         <siaf-solicitude-form-card title="Tipo de modificación">
           @if (editable()) {
@@ -84,6 +79,7 @@
               type="select"
               [options]="tiposModificacion"
               [value]="formTipoModificacion()"
+              [disabled]="filaEditada() !== null"
               (valueChange)="formTipoModificacion.set($any($event))"
             />
           } @else {
@@ -91,6 +87,13 @@
           }
         </siaf-solicitude-form-card>
       }
+
+      <!-- Lápiz con una fila elegida: «Editar estimación de ingresos» (Figma node 4145:309441) ocupa el lugar de la
+           tabla hasta Aceptar o Cancelar. -->
+      @if (filaEditada(); as fila) {
+        <siaf-estimacion-ingresos-editar-clasificador [fila]="fila" [modificacion]="esModificacion()" (canceled)="cerrarEdicionFila()" (accepted)="onFilaAceptada($event)" />
+      } @else {
+
 
       <siaf-solicitude-form-card title="Estimación de ingresos">
         <!-- Solo lectura (Elaborado, Verificado, Aprobado): Estimación | Distribución mensual | Total por FF
@@ -117,6 +120,7 @@
 
         <siaf-form-table-search
           [showVariations]="true"
+          (variations)="panelVariacionesAbierto.set(true)"
           [value]="busquedaClasificadores()"
           (valueChange)="busquedaClasificadores.set($event)"
         />
@@ -149,15 +153,19 @@
                     @if (editable()) {
                       <th class="siaf-table-th siaf-table-cell-fill-high sticky left-0 z-[3] w-12 min-w-12" rowspan="2"><span class="sr-only">Seleccionar</span></th>
                     }
+                    <!-- Modificación (Figma Ajustes node 4021:103234): ícono por registro, «Sin editar» o «Editado». -->
+                    @if (mostrarIconoEdicion()) {
+                      <th class="siaf-table-th siaf-table-cell-fill-high sticky left-0 z-[3] w-12 min-w-12" rowspan="2"><span class="sr-only">Edición del registro</span></th>
+                    }
                     <th class="siaf-table-th siaf-table-cell-fill-high sticky z-[3] w-[70px] min-w-[70px]" [style.left.px]="fijas().ff" rowspan="2">FF</th>
                     <th
                       class="siaf-table-th siaf-table-cell-fill-high sticky z-[3] w-[268px] min-w-[268px]"
-                      [style.border-right]="esEvaluador() ? null : '1px solid var(--sys-color-divider-strong)'"
+                      [style.border-right]="mostrarEstadoRegistro() ? null : '1px solid var(--sys-color-divider-strong)'"
                       [style.left.px]="fijas().clasificador"
                       rowspan="2"
                     >Clasificador de ingresos</th>
                     <!-- Revisor / Evaluador: estado de la evaluación de cada registro (Figma node 14733:117688). -->
-                    @if (esEvaluador()) {
+                    @if (mostrarEstadoRegistro()) {
                       <th
                         class="siaf-table-th siaf-table-cell-fill-high sticky z-[3] w-[150px] min-w-[150px]"
                         style="border-right: 1px solid var(--sys-color-divider-strong)"
@@ -176,7 +184,7 @@
                       [style.right.px]="fijas().porcentaje"
                       colspan="2"
                     >
-                      Variación <span class="font-normal normal-case text-[var(--sys-color-text-neutral-low)]">(b) vs (a)</span>
+                      Variación <span class="font-normal normal-case text-[var(--sys-color-text-neutral-low)]">{{ etiquetaComparacion() }}</span>
                     </th>
                     @if (!editable()) {
                       <th class="siaf-table-th siaf-table-cell-fill-high sticky right-0 z-[3] w-14 min-w-14" rowspan="2">
@@ -203,9 +211,9 @@
                   @for (fila of clasificadoresVisibles(); track fila.clasificador; let i = $index) {
                     <!-- En solo lectura, clic en la fila abre «Detalle de estimación de ingresos» (Figma node 4524:194826);
                          con el teclado, el enlace del clasificador. -->
-                    <tr class="siaf-table-row" [class.cursor-pointer]="!editable()" (click)="abrirDetalleRegistro(fila)">
+                    <tr class="siaf-table-row" [class.cursor-pointer]="!editable() || esModificacion()" (click)="abrirDetalleRegistro(fila)">
                       @if (editable()) {
-                        <td class="siaf-table-td sticky left-0 z-[1] bg-surface">
+                        <td class="siaf-table-td sticky left-0 z-[1] bg-surface" (click)="$event.stopPropagation()">
                           <label class="inline-flex h-10 w-10 items-center">
                             <input
                               type="checkbox"
@@ -217,10 +225,22 @@
                           </label>
                         </td>
                       }
+                      @if (mostrarIconoEdicion()) {
+                        <td class="siaf-table-td sticky left-0 z-[1] bg-surface">
+                          <siaf-icon
+                            class="text-[var(--sys-color-icon-states-enabled)]"
+                            [name]="fila.editadoEnModificacion ? 'edit_note' : 'notes'"
+                            [size]="24"
+                            [siafTooltip]="fila.editadoEnModificacion ? 'Editado' : 'Sin editar'"
+                            [label]="fila.editadoEnModificacion ? 'Editado' : 'Sin editar'"
+                            [decorative]="false"
+                          />
+                        </td>
+                      }
                       <td class="siaf-table-td sticky z-[1] bg-surface" [style.left.px]="fijas().ff">{{ fila.ff }}</td>
                       <td
                         class="siaf-table-td sticky z-[1] bg-surface"
-                        [style.border-right]="esEvaluador() ? null : '1px solid var(--sys-color-divider-strong)'"
+                        [style.border-right]="mostrarEstadoRegistro() ? null : '1px solid var(--sys-color-divider-strong)'"
                         [style.left.px]="fijas().clasificador"
                       >
                         @if (editable()) {
@@ -233,7 +253,7 @@
                           >{{ fila.clasificador }}</a>
                         }
                       </td>
-                      @if (esEvaluador()) {
+                      @if (mostrarEstadoRegistro()) {
                         <td class="siaf-table-td sticky z-[1] bg-surface" style="border-right: 1px solid var(--sys-color-divider-strong)" [style.left.px]="fijas().estado">
                           <siaf-record-status-tag [status]="fila.estadoEvaluacion ?? 'Pendiente'" />
                         </td>
@@ -247,13 +267,13 @@
                         class="siaf-table-td sticky z-[1] bg-surface text-right"
                         style="border-left: 1px solid var(--sys-color-divider-strong)"
                         [style.right.px]="fijas().monto"
-                      >{{ fila.variacionMonto | number }}</td>
+                      >{{ variacionDe(fila).variacionMonto | number }}</td>
                       <td class="siaf-table-td sticky z-[1] bg-surface text-right" [style.right.px]="fijas().porcentaje">
                         <span class="inline-flex items-center justify-end gap-siaf-xs">
-                          @if (fila.variacionPorcentaje > umbralVariacion) {
-                            <siaf-icon name="trending_up" [size]="20" label="Variación fuera del umbral" [decorative]="false" />
+                          @if (fueraDelUmbral(variacionDe(fila).variacionPorcentaje)) {
+                            <siaf-icon [name]="variacionDe(fila).variacionPorcentaje < 0 ? 'trending_down' : 'trending_up'" [size]="20" label="Variación fuera del umbral" [decorative]="false" />
                           }
-                          {{ fila.variacionPorcentaje | number: '1.1-1' }}
+                          {{ variacionDe(fila).variacionPorcentaje | number: '1.1-1' }}
                         </span>
                       </td>
                       @if (!editable()) {
@@ -274,13 +294,16 @@
                     @if (editable()) {
                       <td class="siaf-table-td siaf-table-cell-fill-high sticky left-0 z-[1]"></td>
                     }
+                    @if (mostrarIconoEdicion()) {
+                      <td class="siaf-table-td siaf-table-cell-fill-high sticky left-0 z-[1]"></td>
+                    }
                     <td class="siaf-table-td siaf-table-cell-fill-high sticky z-[1]" [style.left.px]="fijas().ff"></td>
                     <td
                       class="siaf-table-td siaf-table-cell-fill-high sticky z-[1]"
-                      [style.border-right]="esEvaluador() ? null : '1px solid var(--sys-color-divider-strong)'"
+                      [style.border-right]="mostrarEstadoRegistro() ? null : '1px solid var(--sys-color-divider-strong)'"
                       [style.left.px]="fijas().clasificador"
                     >TOTAL</td>
-                    @if (esEvaluador()) {
+                    @if (mostrarEstadoRegistro()) {
                       <td class="siaf-table-td siaf-table-cell-fill-high sticky z-[1]" style="border-right: 1px solid var(--sys-color-divider-strong)" [style.left.px]="fijas().estado"></td>
                     }
                     <td class="siaf-table-td text-right">S/ {{ totalColumna('promedioAnual') | number }}</td>
@@ -292,7 +315,7 @@
                       class="siaf-table-td siaf-table-cell-fill-high sticky z-[1] text-right"
                       style="border-left: 1px solid var(--sys-color-divider-strong)"
                       [style.right.px]="fijas().monto"
-                    >S/ {{ totalColumna('variacionMonto') | number }}</td>
+                    >S/ {{ totalVariacionMonto() | number }}</td>
                     <td class="siaf-table-td siaf-table-cell-fill-high sticky z-[1] text-right" [style.right.px]="fijas().porcentaje">{{ totalPorcentaje() }}%</td>
                     @if (!editable()) {
                       <td class="siaf-table-td siaf-table-cell-fill-high sticky right-0 z-[1]"></td>
@@ -502,3 +525,11 @@
     (snackbarClosed)="snackbarAbierto.set(false)"
   />
 </div>
+
+<siaf-estimacion-ingresos-variaciones-panel
+  [open]="panelVariacionesAbierto()"
+  [config]="configVariaciones()"
+  [umbral]="umbralVariacion"
+  (applied)="configVariaciones.set($event)"
+  (closed)="panelVariacionesAbierto.set(false)"
+/>

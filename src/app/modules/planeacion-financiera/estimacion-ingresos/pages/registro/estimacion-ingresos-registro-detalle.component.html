@@ -133,14 +133,26 @@
           </div>
         </div>
 
-        <!-- Solo para los registros con base legal (columna «Base legal» = SI), como el menú ⋮ de la solicitud. -->
-        @if (f.baseLegal === 'SI') {
-          <siaf-expansion-panel title="BASE LEGAL DE USO ESPECÍFICO" [expanded]="baseLegalAbierta()" (expandedChange)="baseLegalAbierta.set($event)">
-            <div class="py-siaf-xs">
+        <!-- «¿Se requiere base legal de uso específico?» de solo lectura (Figma RESPALDO CEL-005 nodes 17002:164860 y
+             17002:165719): es la columna «Base legal» de la tabla. Con SI, debajo, el marco legal y sus secuencias. -->
+        <siaf-expansion-panel title="BASE LEGAL DE USO ESPECÍFICO" [expanded]="baseLegalAbierta()" (expandedChange)="baseLegalAbierta.set($event)">
+          <div class="flex flex-col gap-siaf-lg py-siaf-xs">
+            <fieldset class="m-0 flex flex-col gap-1 border-0 p-0" disabled data-requiere-base-legal>
+              <legend class="mb-1 p-0 text-xs font-medium leading-normal text-[var(--sys-color-text-neutral-low)]">¿Se requiere base legal de uso específico?</legend>
+              <div class="flex items-center gap-siaf-md">
+                @for (opcion of opcionesBaseLegal; track opcion) {
+                  <label class="inline-flex min-h-10 items-center gap-siaf-xs pr-siaf-xs text-sm tracking-[0.0249px] text-[var(--sys-color-text-neutral-medium)]">
+                    <input class="size-5 accent-brand-primary" type="radio" name="requiere-base-legal-detalle" [value]="opcion" [checked]="(f.baseLegal === 'SI' ? 'SI' : 'NO') === opcion" />
+                    {{ opcion }}
+                  </label>
+                }
+              </div>
+            </fieldset>
+            @if (f.baseLegal === 'SI') {
               <siaf-estimacion-ingresos-base-legal-lectura [fila]="f" [columnas]="3" />
-            </div>
-          </siaf-expansion-panel>
-        }
+            }
+          </div>
+        </siaf-expansion-panel>
       </siaf-solicitude-form-card>
     } @else {
       <div class="rounded-siaf-md bg-surface p-siaf-xl text-center text-sm text-[var(--sys-color-text-neutral-medium)]">

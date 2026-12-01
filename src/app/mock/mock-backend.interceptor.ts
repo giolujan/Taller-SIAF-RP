@@ -6,6 +6,7 @@ import type { CambiarPerfilResponse, LoginResponse, PerfilItem } from '../core/a
 import type { SolicitudResponse } from '../core/api/solicitudes-api.service';
 import { APP_CONFIG } from '../core/config/app.config';
 import type { EstadoDocumento } from '../core/models/documento.model';
+import { siguienteCorrelativo } from '../shared/utils/correlativo.util';
 import type { CuentaBancariaDatos } from '../modules/tesoreria/cuentas-bancarias/models/cuenta-bancaria.model';
 import type { SaldoInicialDatos } from '../modules/tesoreria/saldos-iniciales/models/saldo-inicial.model';
 import {
@@ -495,8 +496,8 @@ const ingresosTributariosSunatReiniciarSimulacion: Manejador = ({ datos }) => {
 
 // Proceso de solo consulta (Planeación financiera > Estimación de ingresos): sin bandeja por rol.
 // Las sembradas no guardan quién las elaboró: se completa con el creador demo, igual que en el detalle.
-// Siembra las solicitudes aprobadas de ejemplo una sola vez (también en datos ya guardados en el navegador), con el
-// siguiente correlativo, así no se pierde lo que el usuario ya creó.
+// Ya no siembra las solicitudes aprobadas de ejemplo: la bandeja arranca solo con 0001–0005 y los documentos borrados no
+// vuelven. Solo repara las aprobadas de ejemplo que un navegador todavía guarde de antes.
 function sembrarAprobadas(datos: DatosTaller): void {
   // Repara las fechas de las ya sembradas (una versión anterior guardó una hora inválida).
   let cambio = false;
@@ -516,15 +517,7 @@ function sembrarAprobadas(datos: DatosTaller): void {
       }
     }
   }
-  const faltan = ESTIMACION_INGRESOS_APROBADAS_SEMILLA.filter((s) => !datos.estimacionIngresos.some((d) => d.id === s.id));
-  if (!faltan.length) {
-    if (cambio) guardarDatos(datos);
-    return;
-  }
-  for (const s of faltan) {
-    datos.estimacionIngresos.push({ ...s, numero: String(datos.estimacionIngresos.length + 1).padStart(4, '0') });
-  }
-  guardarDatos(datos);
+  if (cambio) guardarDatos(datos);
 }
 
 const estimacionIngresos: Manejador = ({ datos }) => {
@@ -761,10 +754,21 @@ const estimacionIngresosCrear: Manejador = ({ req, datos, sesion }) => {
   if (!sesion) return error(401, 'Sesión expirada.');
   const dto = (req.body ?? {}) as { tipoAccion?: string; tipoModificacionTexto?: string; clasificadores?: typeof CLASIFICADORES_ESTIMACION_INGRESOS };
   const id = nuevoId(datos, 'esti');
+  // Modificación (Figma Ajustes node 4021:103234): parte de la última estimación aprobada, con sus registros y su
+  // evaluación, y se numera «<número de la base>-<correlativo>» (ej. 0003-0001).
+  sembrarAprobadas(datos);
+  const base = dto.tipoAccion === 'Modificación' && !dto.clasificadores
+    ? [...datos.estimacionIngresos].reverse().find((d) => d.estado === 'Aprobado' && d.tipoAccion !== 'Modificación')
+    : undefined;
+  const clasificadores = dto.clasificadores
+    ?? (base ? (base.clasificadoresPersonalizados ?? registrosPorDefecto(base.id)).map((c) => ({ ...c, editadoEnModificacion: false })) : undefined);
+  const numero = base
+    ? `${base.numero}-${String(datos.estimacionIngresos.filter((d) => d.numero.startsWith(`${base.numero}-`)).length + 1).padStart(4, '0')}`
+    : siguienteCorrelativo(datos.estimacionIngresos.map((d) => d.numero));
   const nuevo = {
     id,
     documento: 'Solicitud de estimación de ingresos',
-    numero: String(datos.estimacionIngresos.length + 1).padStart(4, '0'),
+    numero,
     tipoAccion: dto.tipoAccion === 'Modificación' ? 'Modificación' : 'Creación',
     estado: 'Elaborado' as const,
     sistema: 'Tesorería',
@@ -772,7 +776,7 @@ const estimacionIngresosCrear: Manejador = ({ req, datos, sesion }) => {
     entidad: '009 Ministerio de Economía y Finanzas',
     elaboradoPor: nombreCompleto(sesion.usuario),
     ...(dto.tipoModificacionTexto ? { tipoModificacionTexto: dto.tipoModificacionTexto } : {}),
-    ...(dto.clasificadores ? { clasificadoresPersonalizados: dto.clasificadores } : {}),
+    ...(clasificadores ? { clasificadoresPersonalizados: clasificadores } : {}),
   };
   datos.estimacionIngresos.push(nuevo);
   guardarDatos(datos);
@@ -882,7 +886,17 @@ const estimacionIngresosActualizar: Manejador = ({ req, datos, params }) => {
   if (doc.estado !== 'Elaborado') return error(409, `No se puede editar un documento en estado ${doc.estado}.`);
   const dto = (req.body ?? {}) as { tipoModificacionTexto?: string; clasificadores?: typeof CLASIFICADORES_ESTIMACION_INGRESOS };
   if (dto.tipoModificacionTexto !== undefined) doc.tipoModificacionTexto = dto.tipoModificacionTexto;
-  if (dto.clasificadores !== undefined) doc.clasificadoresPersonalizados = dto.clasificadores;
+  if (dto.clasificadores !== undefined) {
+    // En una Modificación, el registro cuyos montos cambian queda «Editado» (ícono del Figma Ajustes node 4021:103234).
+    const previos = new Map((doc.clasificadoresPersonalizados ?? []).map((c) => [c.clasificador, c]));
+    const montos = (c: { anio2027: number; anio2028: number; anio2029: number }) => `${c.anio2027}|${c.anio2028}|${c.anio2029}`;
+    doc.clasificadoresPersonalizados = doc.tipoAccion === 'Modificación'
+      ? dto.clasificadores.map((c) => {
+          const previo = previos.get(c.clasificador);
+          return { ...c, editadoEnModificacion: c.editadoEnModificacion || !previo || montos(previo) !== montos(c) };
+        })
+      : dto.clasificadores;
+  }
   guardarDatos(datos);
   return ok(doc);
 };

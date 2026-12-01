@@ -76,6 +76,8 @@ export interface ClasificadorEstimacionIngresos {
   /** Quién evaluó el registro y cuándo (ISO). */
   evaluadoPor?: string;
   fechaEvaluacion?: string;
+  /** En una Modificación: el registro cambió respecto de la estimación aprobada (ícono «Editado» en vez de «Sin editar»). */
+  editadoEnModificacion?: boolean;
 }
 
 /** Estados de la evaluación de un registro: «status items tags» del Figma (`siaf-record-status-tag`). */
